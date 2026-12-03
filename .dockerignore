@@ -1,0 +1,9 @@
+.git
+.next
+node_modules
+.env*
+.clerk
+.claude
+.agents
+skills-lock.json
+*.tsbuildinfo
