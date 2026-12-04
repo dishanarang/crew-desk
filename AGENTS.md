@@ -19,6 +19,50 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - `lib/db/schema.ts` is the single source of truth for the schema; edit it, then push.
 - This is a development project. There is no backwards compatibility and the data is worthless. Prefer data loss: never backfill, migrate, or preserve existing rows, and never spend effort on keeping old data working. Every schema change means a clean slate.
 
+## Forms
+
+Reference implementation: `components/bot-dialog.tsx` + `actions/bot.ts` + `insertBotSchema` / `createBotSchema` in `lib/db/schema.ts`.
+
+### Validation schema
+
+- Generate it from the table with `drizzle-zod` (`createInsertSchema`) in `lib/db/schema.ts`, next to the table. Never hand-write a Zod schema that duplicates table columns.
+- Add form rules as refinements in `createInsertSchema(table, { column: (s) => ... })`: `.trim()` text, `.min(1, "...")` for required fields, `.max(n, "...")` for every text field. Write messages as plain instructions to the user ("Give your bot a name.").
+- Export a separate `create<Thing>Schema` that `.pick()`s only the fields a user may submit. Never include `id`, `userId`/owner columns, or server-managed ids (e.g. `sandboxId`). Use `.required()` for columns that have a DB default but the form must always send.
+- Export the input type as `z.input<typeof create<Thing>Schema>` and use it in both the form and the action.
+- The same schema validates on the client (`zodResolver`) and again on the server (`safeParse`).
+
+### Server actions (`actions/<thing>.ts`)
+
+- `"use server"` file, one exported async function per mutation, taking `input: unknown`.
+- First line: `const { userId } = await auth.protect()` from `@clerk/nextjs/server`. Server Actions are public endpoints.
+- Then `create<Thing>Schema.safeParse(input)`; on failure return `{ error: <first issue message> }`. Never trust client-side validation.
+- Set ownership from the session (`userId`), never from the input. `.pick()` already strips extra fields; still spread `userId` last.
+- Convert empty optional strings to `null` before inserting.
+- Insert with Drizzle via `db` from `@/lib/db`, use `.returning()`, call `revalidatePath()` for affected pages, and return `{ <thing> }` or `{ error }`. Don't throw for expected failures.
+
+### Form component
+
+- Client component (`"use client"`) using `react-hook-form` `useForm({ resolver: zodResolver(schema), defaultValues })` and one `<Controller>` per field. Follow the shadcn skill's form rules.
+- Layout: `<form id=...>` → `FieldGroup` → `Field data-invalid={fieldState.invalid}` with `FieldLabel htmlFor`, the control with `aria-invalid={fieldState.invalid}`, and `{fieldState.invalid && <FieldError errors={[fieldState.error]} />}`. No raw `div`/`label` layout, no `space-y-*`.
+- Ids: one `FORM_ID` constant; field ids are `${FORM_ID}-<field>`.
+- Controls: `Input` for one line (`autoComplete="off"` for non-personal fields), `Textarea` for multi-line. Nullable fields pass `value={field.value ?? ""}`.
+- Non-text values (e.g. the avatar seed) are form fields too, rendered through a `Controller` and changed with `field.onChange`. Quick-fill presets call `form.setValue(name, value, { shouldValidate: true })`.
+- Generate random defaults (`nanoid()`) inside a function called when the form opens or resets, never at module level or in render-time state shared with the server, to avoid hydration mismatches.
+- Submit through `useTransition`: call the server action inside `startTransition`, disable the submit button while pending and show `<Spinner data-icon="inline-start" />`. `Button` has no loading prop.
+- Report results with `toast.add({ title, description })` from `@/components/ui/toast` (Base UI). Don't use `sonner`.
+
+### Forms in dialogs
+
+- Make the dialog controlled (`open` / `onOpenChange`), and `form.reset(<fresh defaults>)` when it opens so every open starts clean. Close it on success.
+- Accept the trigger as a prop (`trigger: React.ReactElement`) and render `<DialogTrigger render={trigger} />`, so the server page owns the button's look.
+- Put Cancel and Submit in `DialogFooter`, outside the `<form>`: Cancel is `<DialogClose render={<Button variant="outline" />}>`, Submit is `<Button type="submit" form={FORM_ID}>`.
+- Always include `DialogTitle` and `DialogDescription`.
+
+### Verify
+
+- `npx tsc --noEmit`, `npx eslint`, `npx prettier --check`, `npm run build`.
+- Test the schema directly (valid input, blank required fields, over-long values, extra fields like `userId` stripped) and do one real insert + delete against the database. Data is disposable (see Database).
+
 
 ## DiceBear
 
