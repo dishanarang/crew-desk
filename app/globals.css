@@ -1,3 +1,6 @@
+/* Clerk's styles sit below Tailwind utilities, so classes passed through appearance.elements win. */
+@layer theme, base, clerk, components, utilities;
+
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";

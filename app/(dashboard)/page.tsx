@@ -1,4 +1,3 @@
-import { UserButton } from "@clerk/nextjs"
 import { auth } from "@clerk/nextjs/server"
 import { PlusIcon } from "lucide-react"
 import { nanoid } from "nanoid"
@@ -21,12 +20,6 @@ export default async function Page() {
 
   return (
     <div className="flex min-h-svh flex-col">
-      <header className="flex items-center justify-between border-b px-6 py-3">
-        <span className="font-medium">Crew Desk</span>
-        <div className="flex items-center gap-2">
-          <UserButton />
-        </div>
-      </header>
       <Empty>
         <EmptyHeader>
           <EmptyMedia>
