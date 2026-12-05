@@ -69,8 +69,18 @@ function emptyBot(): CreateBotInput {
   return { name: "", avatar: nanoid(), job: "", instructions: "" }
 }
 
-export function BotDialog({ trigger }: { trigger: React.ReactElement }) {
-  const [open, setOpen] = React.useState(false)
+export function BotDialog({
+  trigger,
+  open: openProp,
+  onOpenChange,
+}: {
+  /** Opens the dialog on click. Leave out when the parent controls `open`. */
+  trigger?: React.ReactElement
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+}) {
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false)
+  const open = openProp ?? uncontrolledOpen
   const [isPending, startTransition] = React.useTransition()
 
   const form = useForm({
@@ -78,10 +88,17 @@ export function BotDialog({ trigger }: { trigger: React.ReactElement }) {
     defaultValues: emptyBot(),
   })
 
-  function handleOpenChange(next: boolean) {
+  function setOpen(next: boolean) {
     // Start every new bot with a blank form and a fresh face.
     if (next) form.reset(emptyBot())
-    setOpen(next)
+    if (openProp === undefined) setUncontrolledOpen(next)
+    onOpenChange?.(next)
+  }
+
+  // A parent that controls `open` opens the dialog without calling setOpen,
+  // so also reset once it has finished closing.
+  function handleOpenChangeComplete(isOpen: boolean) {
+    if (!isOpen) form.reset(emptyBot())
   }
 
   function applyTemplate(template: (typeof TEMPLATES)[number]) {
@@ -107,8 +124,12 @@ export function BotDialog({ trigger }: { trigger: React.ReactElement }) {
   }
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger render={trigger} />
+    <Dialog
+      open={open}
+      onOpenChange={setOpen}
+      onOpenChangeComplete={handleOpenChangeComplete}
+    >
+      {trigger && <DialogTrigger render={trigger} />}
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>New bot</DialogTitle>
