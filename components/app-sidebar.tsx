@@ -5,7 +5,7 @@ import { UserButton } from "@clerk/nextjs"
 import { cn } from "cn"
 import { PlusIcon, SearchIcon, UsersIcon } from "lucide-react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 
 import { BotDialog } from "@/components/bot-dialog"
 import { ChatAvatar } from "@/components/chat-avatar"
@@ -48,7 +48,6 @@ export type SidebarChat = Omit<ChatListItem, "lastMessageAt"> & {
   lastMessageAgo: string
 }
 
-// The chat page doesn't exist yet; links lead to a 404 until it does.
 function chatHref(chatId: string) {
   return `/chats/${chatId}`
 }
@@ -58,6 +57,7 @@ export function AppSidebar({ chats }: { chats: SidebarChat[] }) {
   const [botDialogOpen, setBotDialogOpen] = React.useState(false)
   const [searchOpen, setSearchOpen] = React.useState(false)
   const router = useRouter()
+  const pathname = usePathname()
   // Collapsed to icons on desktop; the mobile sheet always shows everything.
   const { state, isMobile } = useSidebar()
   const iconMode = state === "collapsed" && !isMobile
@@ -163,32 +163,43 @@ export function AppSidebar({ chats }: { chats: SidebarChat[] }) {
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
-              {chats.map((chat) => (
-                <SidebarMenuItem key={chat.id}>
-                  <SidebarMenuButton
-                    size="lg"
-                    tooltip={chat.name}
-                    render={<Link href={chatHref(chat.id)} />}
-                  >
-                    <ChatAvatar seed={chat.avatar} />
-                    <div className="grid min-w-0 flex-1 text-left leading-tight">
-                      <div className="flex items-baseline justify-between gap-2">
-                        <span className="truncate font-medium">
-                          {chat.name}
-                        </span>
-                        <span className="shrink-0 text-xs text-muted-foreground">
-                          {chat.lastMessageAgo}
-                        </span>
+              {chats.map((chat) => {
+                const href = chatHref(chat.id)
+                const isActive = pathname === href
+
+                return (
+                  <SidebarMenuItem key={chat.id}>
+                    <SidebarMenuButton
+                      size="lg"
+                      tooltip={chat.name}
+                      isActive={isActive}
+                      render={
+                        <Link
+                          href={href}
+                          aria-current={isActive ? "page" : undefined}
+                        />
+                      }
+                    >
+                      <ChatAvatar seed={chat.avatar} />
+                      <div className="grid min-w-0 flex-1 text-left leading-tight">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <span className="truncate font-medium">
+                            {chat.name}
+                          </span>
+                          <span className="shrink-0 text-xs text-muted-foreground">
+                            {chat.lastMessageAgo}
+                          </span>
+                        </div>
+                        {chat.lastMessagePreview && (
+                          <span className="truncate text-xs text-muted-foreground">
+                            {chat.lastMessagePreview}
+                          </span>
+                        )}
                       </div>
-                      {chat.lastMessagePreview && (
-                        <span className="truncate text-xs text-muted-foreground">
-                          {chat.lastMessagePreview}
-                        </span>
-                      )}
-                    </div>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                )
+              })}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

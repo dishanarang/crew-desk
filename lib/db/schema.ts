@@ -67,6 +67,13 @@ export const createBotSchema = insertBotSchema
 
 export type CreateBotInput = z.input<typeof createBotSchema>
 
+// Editing changes the same fields; which bot is passed separately.
+export const updateBotSchema = insertBotSchema
+  .pick({ name: true, avatar: true, job: true, instructions: true })
+  .required({ avatar: true })
+
+export type UpdateBotInput = z.input<typeof updateBotSchema>
+
 export const chatKind = pgEnum("chat_kind", ["direct", "group"])
 
 export const chats = pgTable(

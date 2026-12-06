@@ -2,12 +2,23 @@
 
 import * as React from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
-import { ShuffleIcon } from "lucide-react"
+import { ShuffleIcon, Trash2Icon } from "lucide-react"
 import { nanoid } from "nanoid"
+import { useRouter } from "next/navigation"
 import { Controller, useForm } from "react-hook-form"
 
-import { createBot } from "@/actions/bot"
+import { createBot, deleteBot, updateBot } from "@/actions/bot"
 import { ChatAvatar } from "@/components/chat-avatar"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -37,7 +48,12 @@ import {
 import { Spinner } from "@/components/ui/spinner"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/components/ui/toast"
-import { createBotSchema, type CreateBotInput } from "@/lib/db/schema"
+import {
+  createBotSchema,
+  updateBotSchema,
+  type Bot,
+  type CreateBotInput,
+} from "@/lib/db/schema"
 
 const FORM_ID = "bot-form"
 
@@ -65,15 +81,27 @@ const TEMPLATES = [
   },
 ] as const
 
-function emptyBot(): CreateBotInput {
-  return { name: "", avatar: nanoid(), job: "", instructions: "" }
+type EditableBot = Pick<Bot, "id" | "name" | "avatar" | "job" | "instructions">
+
+// Called on every open, so a new bot always gets a fresh face.
+function defaultValues(bot?: EditableBot): CreateBotInput {
+  if (!bot) return { name: "", avatar: nanoid(), job: "", instructions: "" }
+  return {
+    name: bot.name,
+    avatar: bot.avatar,
+    job: bot.job,
+    instructions: bot.instructions ?? "",
+  }
 }
 
 export function BotDialog({
+  bot,
   trigger,
   open: openProp,
   onOpenChange,
 }: {
+  /** Edits this bot. Leave out to create a new one. */
+  bot?: EditableBot
   /** Opens the dialog on click. Leave out when the parent controls `open`. */
   trigger?: React.ReactElement
   open?: boolean
@@ -82,15 +110,19 @@ export function BotDialog({
   const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false)
   const open = openProp ?? uncontrolledOpen
   const [isPending, startTransition] = React.useTransition()
+  const [confirmOpen, setConfirmOpen] = React.useState(false)
+  const [isDeleting, startDeleteTransition] = React.useTransition()
+  const router = useRouter()
 
   const form = useForm({
-    resolver: zodResolver(createBotSchema),
-    defaultValues: emptyBot(),
+    // Both schemas pick the same fields; editing validates with its own.
+    resolver: zodResolver(bot ? updateBotSchema : createBotSchema),
+    defaultValues: defaultValues(bot),
   })
 
   function setOpen(next: boolean) {
-    // Start every new bot with a blank form and a fresh face.
-    if (next) form.reset(emptyBot())
+    // Start blank with a fresh face, or from the bot's saved values.
+    if (next) form.reset(defaultValues(bot))
     if (openProp === undefined) setUncontrolledOpen(next)
     onOpenChange?.(next)
   }
@@ -98,7 +130,7 @@ export function BotDialog({
   // A parent that controls `open` opens the dialog without calling setOpen,
   // so also reset once it has finished closing.
   function handleOpenChangeComplete(isOpen: boolean) {
-    if (!isOpen) form.reset(emptyBot())
+    if (!isOpen) form.reset(defaultValues(bot))
   }
 
   function applyTemplate(template: (typeof TEMPLATES)[number]) {
@@ -110,16 +142,39 @@ export function BotDialog({
 
   function onSubmit(data: CreateBotInput) {
     startTransition(async () => {
-      const result = await createBot(data)
+      const result = bot ? await updateBot(bot.id, data) : await createBot(data)
       if ("error" in result) {
         toast.add({
-          title: "Couldn't create the bot",
+          title: bot ? "Couldn't save the bot" : "Couldn't create the bot",
           description: result.error,
         })
         return
       }
-      toast.add({ title: `${result.bot.name} is ready` })
+      toast.add({
+        title: bot
+          ? `Saved changes to ${result.bot.name}`
+          : `${result.bot.name} is ready`,
+      })
       setOpen(false)
+    })
+  }
+
+  function onDelete() {
+    if (!bot) return
+    startDeleteTransition(async () => {
+      const result = await deleteBot(bot.id)
+      if ("error" in result) {
+        toast.add({
+          title: "Couldn't delete the bot",
+          description: result.error,
+        })
+        return
+      }
+      toast.add({ title: `${result.bot.name} was deleted` })
+      setConfirmOpen(false)
+      setOpen(false)
+      // Its chat is gone, so leave the page that showed it.
+      router.push("/")
     })
   }
 
@@ -132,9 +187,11 @@ export function BotDialog({
       {trigger && <DialogTrigger render={trigger} />}
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>New bot</DialogTitle>
+          <DialogTitle>{bot ? "Edit bot" : "New bot"}</DialogTitle>
           <DialogDescription>
-            Give it a face, a name, and a job to do.
+            {bot
+              ? "Change its face, name, or job."
+              : "Give it a face, a name, and a job to do."}
           </DialogDescription>
         </DialogHeader>
 
@@ -247,12 +304,47 @@ export function BotDialog({
         </form>
 
         <DialogFooter>
+          {bot && (
+            <AlertDialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+              <Button
+                type="button"
+                variant="destructive"
+                className="sm:mr-auto"
+                onClick={() => setConfirmOpen(true)}
+              >
+                <Trash2Icon data-icon="inline-start" />
+                Delete
+              </Button>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Delete {bot.name}?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    This deletes the bot and its chat, including every message.
+                    You can&apos;t undo this.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel disabled={isDeleting}>
+                    Cancel
+                  </AlertDialogCancel>
+                  <AlertDialogAction
+                    variant="destructive"
+                    disabled={isDeleting}
+                    onClick={onDelete}
+                  >
+                    {isDeleting && <Spinner data-icon="inline-start" />}
+                    Delete bot
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          )}
           <DialogClose render={<Button variant="outline" />}>
             Cancel
           </DialogClose>
           <Button type="submit" form={FORM_ID} disabled={isPending}>
             {isPending && <Spinner data-icon="inline-start" />}
-            Create bot
+            {bot ? "Save changes" : "Create bot"}
           </Button>
         </DialogFooter>
       </DialogContent>
